@@ -354,10 +354,10 @@ https://link.nba.com/allstar-vote-2027</div>
           </div>
           <div>
             <div class="flex items-center gap-2">
-              <h2 class="text-xl font-black text-white sm:text-2xl">עוזר AI — שאלות על הקמפיין של דני</h2>
+              <h2 class="text-xl font-black text-white sm:text-2xl">העוזר החכם — דני אבדיה לאולסטאר 2027</h2>
               <span id="ai-mode-badge" class="inline-flex items-center gap-1 rounded-full border border-amber-400/30 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">
                 <span class="h-1.5 w-1.5 rounded-full bg-amber-400"></span>
-                מצב מובנה (חבר Gemini לתשובות חופשיות)
+                בודק חיבור ל-Gemini...
               </span>
             </div>
             <p class="mt-1 text-xs text-slate-300 sm:text-sm">עונה אך ורק על ההצבעה לדני אבדיה, ימי ה-3x, הסטטיסטיקה, השחקנים שאסור לסמן וההיילייטס.</p>
@@ -381,7 +381,7 @@ https://link.nba.com/allstar-vote-2027</div>
       <div id="gemini-key-panel" class="mt-4 hidden rounded-2xl border border-blue-400/25 bg-slate-900/90 p-4">
         <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div class="text-xs font-bold text-white">חיבור ישיר ל-Gemini 2.5 Flash לשאלות פתוחות</div>
+            <div class="text-xs font-bold text-white">חיבור ישיר ל-Gemini 3.5 Flash Lite לשאלות פתוחות</div>
             <p class="mt-0.5 text-[11px] text-slate-300">המפתח נשמר בדפדפן שלך בלבד (<code class="text-blue-300">localStorage</code>) ולא נשלח לשום שרת צד-שלישי.</p>
           </div>
           <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer"
@@ -981,8 +981,7 @@ https://link.nba.com/allstar-vote-2027</div>
         activeHighlightId = btn.dataset.videoId;
         saveVotes();
         renderHighlights();
-    updateGeminiBadge();
-    renderChat();
+
       }
     });
 
@@ -1078,16 +1077,43 @@ https://link.nba.com/allstar-vote-2027</div>
 - חישוב הבחירה: 50% אוהדים, 25% שחקנים, 25% תקשורת (שובר שוויון: קול האוהדים). בוחרים 5 שחקנים במערב ללא קשר לעמדה.
 - אסטרטגיית ההצבעה החכמה: לסמן רק את דני אבדיה (1/5) ולהשאיר 4 מקומות ריקים, ולא להצביע לכוכבי מערב מתחרים (דונצ׳יץ׳, שיי גילג׳ס-אלכסנדר, וומבניאמה, יוקיץ׳, אדוארדס, סטף קרי, דווין בוקר, אלפרן שנגון ודמיאן לילארד).`;
 
+    let serverGeminiReady = false;
+    let serverEndpoint = '/api/gemini';
+
     function updateGeminiBadge() {
       const badge = document.getElementById('ai-mode-badge');
       const keyInput = document.getElementById('gemini-key-input');
+      const keyBtn = document.getElementById('btn-toggle-gemini-key');
       if (keyInput && geminiApiKey) keyInput.value = geminiApiKey;
-      if (geminiApiKey) {
+      if (serverGeminiReady || geminiApiKey) {
         badge.className = 'inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300';
-        badge.innerHTML = '<span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>מחובר 100% ל-Gemini';
+        badge.innerHTML = serverGeminiReady
+          ? '<span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>מחובר אוטומטית ל-Gemini'
+          : '<span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>מחובר 100% ל-Gemini';
+        if (serverGeminiReady && keyBtn) keyBtn.classList.add('hidden');
       } else {
         badge.className = 'inline-flex items-center gap-1 rounded-full border border-amber-400/30 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300';
         badge.innerHTML = '<span class="h-1.5 w-1.5 rounded-full bg-amber-400"></span>ממתין למפתח Gemini';
+        if (keyBtn) keyBtn.classList.remove('hidden');
+      }
+    }
+
+    async function checkServerGemini() {
+      if (!window.location.protocol.startsWith('http')) return;
+      const endpoints = ['/api/gemini', '/.netlify/functions/gemini'];
+      for (const ep of endpoints) {
+        try {
+          const res = await fetch(ep, { method: 'GET' });
+          if (res.ok) {
+            const data = await res.json();
+            if (data && data.ok && data.hasKey) {
+              serverGeminiReady = true;
+              serverEndpoint = ep;
+              updateGeminiBadge();
+              return;
+            }
+          }
+        } catch (e) {}
       }
     }
 
@@ -1109,21 +1135,22 @@ https://link.nba.com/allstar-vote-2027</div>
         }
       };
 
-      // 1. Try Netlify Function proxy first when hosted on Netlify
+      // 1. Try serverless proxy (/api/gemini on Vercel or /.netlify/functions/gemini on Netlify)
       if (!geminiApiKey && window.location.protocol.startsWith('http')) {
-        try {
-          const fnRes = await fetch('/.netlify/functions/gemini', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-          });
-          if (fnRes.ok) {
-            const fnData = await fnRes.json();
-            const fnReply = fnData?.candidates?.[0]?.content?.parts?.[0]?.text;
-            if (fnReply) return fnReply.trim();
-          }
-        } catch (e) {
-          // Fall through to direct API key check
+        const ep = serverGeminiReady ? serverEndpoint : '/api/gemini';
+        const fnRes = await fetch(ep, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        if (fnRes.ok) {
+          const fnData = await fnRes.json();
+          const fnReply = fnData?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (fnReply) return fnReply.trim();
+          throw new Error(fnData?.error?.message || 'תגובה ריקה משרת Gemini');
+        } else if (fnRes.status !== 404) {
+          const errText = await fnRes.text().catch(() => '');
+          throw new Error(`שגיאת שרת (${fnRes.status}): ${errText.slice(0, 140)}`);
         }
       }
 
@@ -1132,7 +1159,7 @@ https://link.nba.com/allstar-vote-2027</div>
         throw new Error('MISSING_KEY');
       }
 
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiApiKey)}`;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(geminiApiKey)}`;
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1270,6 +1297,9 @@ https://link.nba.com/allstar-vote-2027</div>
     renderDoNotVote();
     renderCalendar();
     renderHighlights();
+    updateGeminiBadge();
+    checkServerGemini();
+    renderChat();
     if (window.lucide) lucide.createIcons();
   </script>
 </body>
